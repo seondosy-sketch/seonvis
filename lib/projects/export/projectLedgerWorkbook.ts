@@ -135,7 +135,7 @@ function buildLedgerSheet(workbook: ExcelJS.Workbook, year: number, projects: Le
 
     values.forEach((value, i) => {
       const cell = row.getCell(i + 1)
-      cell.value = value
+      cell.value = blankToNull(value)
       cell.font = FONT
       cell.border = THIN_BORDER
       cell.alignment = {
@@ -150,6 +150,14 @@ function buildLedgerSheet(workbook: ExcelJS.Workbook, year: number, projects: Le
   // 제목·머리글 2행 고정 — 원본의 틀고정(33행)은 편집 중 스크롤 위치가 굳은 것이라 따르지 않는다.
   sheet.views = [{ state: 'frozen', ySplit: 2 }]
   applyPrintSetup(sheet, { orientation: 'landscape' })
+}
+
+/**
+ * 빈 글자('', 공백뿐)는 셀에 넣지 않는다 — 빈 문자열도 엑셀에선 값이 있는 셀이라
+ * 드래그했을 때 상태 표시줄의 "개수"(COUNTA)에 잡힌다. 서식(테두리·음영)은 그대로 남는다.
+ */
+function blankToNull<T>(value: T): T | null {
+  return typeof value === 'string' && value.trim() === '' ? null : value
 }
 
 /** 2시트의 한쪽 블록(왼쪽 책임기술인 / 오른쪽 분야별)을 지정한 시작 열에 그린다. */
@@ -187,7 +195,7 @@ function writeParticipationBlock(
     ]
     values.forEach((value, i) => {
       const cell = sheet.getCell(3 + index, startColumn + i)
-      cell.value = value
+      cell.value = blankToNull(value)
       cell.font = FONT
       cell.border = THIN_BORDER
       // 참여프로젝트만 줄바꿈 왼쪽 정렬 — 행 높이는 지정하지 않아 엑셀이 줄 수에 맞춰 늘린다.
