@@ -73,6 +73,17 @@ describe('buildParticipationSheet', () => {
     expect(lee?.count).toBe(2)
   })
 
+  it('취소(드랍)된 용역은 참여현황과 누적 횟수에서 뺀다', () => {
+    const rows = buildParticipationSheet([
+      project({ project_number: '3100', name: '정상 건', director: '최단장', staff_arch: '김건축' }),
+      project({ project_number: '3101', name: '드랍 건', director: '최단장', staff_arch: '김건축', staff_civil: '박토목', participants: '서충주 수주로 드랍' }),
+      project({ project_number: '3102', name: '상태 취소 건', director: '최단장', status_override: '취소' }),
+    ])
+    expect(rows.directors.find(r => r.name === '최단장')?.projectNames).toEqual(['정상 건'])
+    expect(rows.directors.find(r => r.name === '최단장')?.count).toBe(1)
+    expect(rows.specialists.map(r => r.name)).toEqual(['김건축'])
+  })
+
   it('한 사람이 한 건에서 두 분야를 겸해도 1회로 센다', () => {
     const rows = buildParticipationSheet([
       project({ project_number: '3000', name: '겸직 건', staff_arch: '홍길동', staff_safety: '홍길동' }),

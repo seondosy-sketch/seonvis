@@ -138,7 +138,10 @@ export function buildParticipationSheet(projects: LedgerProject[]): Participatio
   const specialists = new Accumulator()
 
   for (const p of projects) {
-    const isWin = computeProjectStatus(p) === '수주'
+    const status = computeProjectStatus(p)
+    // 취소(드랍)된 용역은 실제로 참여하지 않았으므로 참여현황·누적 횟수에서 뺀다. 1시트에는 회색 행으로 남는다.
+    if (status === '취소') continue
+    const isWin = status === '수주'
 
     const director = cleanName(p.director)
     if (director) directors.add(director, specialtyOfDirector(director, projects), p, isWin)
