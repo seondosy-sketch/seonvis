@@ -134,6 +134,14 @@ describe('buildProjectLedgerWorkbook', () => {
     ])
   })
 
+  it('값이 없는 칸은 빈 글자를 넣지 않아 엑셀 "개수"에 잡히지 않는다', async () => {
+    const sheet = (await build()).getWorksheet('2026년')!
+    const row = sheet.getRow(3)
+    expect(row.getCell(14).value).toBeNull()         // 비고 — 원본 값 ''
+    expect(row.getCell(18).value).toBeNull()         // 안전 — 원본 값 ''
+    expect(row.getCell(14).border).toBeDefined()     // 테두리 서식은 남는다
+  })
+
   it('1시트 데이터 행이 원본 열 순서(분야는 건축·안전·토목·기계)를 따른다', async () => {
     const sheet = (await build()).getWorksheet('2026년')!
     const row = sheet.getRow(3)
@@ -144,7 +152,7 @@ describe('buildProjectLedgerWorkbook', () => {
     expect(row.getCell(15).value).toBe('김지훈')      // 단장
     expect(row.getCell(16).value).toBe('김지훈')      // 단장(원본에 두 번 있는 열)
     expect(row.getCell(17).value).toBe('이광택')      // 건축
-    expect(row.getCell(18).value).toBe('')           // 안전
+    expect(row.getCell(18).value).toBeNull()         // 안전(빈 칸)
     expect(row.getCell(19).value).toBe('이기영')      // 토목
   })
 
