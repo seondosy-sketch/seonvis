@@ -12,7 +12,8 @@ import { byProjectNumber, compareProjectNumber } from '@/lib/projectOrder'
 import { buildStaffSummary, type ProjectParticipantRef } from '@/lib/projects/staffSummary'
 import { buildParticipationSheet, type LedgerProject } from '@/lib/projects/export/ledgerRows'
 import {
-  buildArchiveParticipationSheet, liveLedgerYear, liveParticipationSheet, mergeParticipationYears,
+  buildArchiveParticipationSheet, currentLedgerYear, isArchiveLedgerYear, ledgerYearOptions, liveParticipationSheet,
+  mergeParticipationYears, projectLedgerYears, rowLedgerYears,
   type ArchiveProject, type ArchiveStaffRow,
 } from '@/lib/projects/archive'
 import { kstToday } from '@/lib/kstDate'
@@ -52,7 +53,9 @@ interface Project {
   created_at: string
   /** 과거 연도만 — 평가일이 날짜가 아닐 때의 엑셀 원문('추후'·'미정' 등). */
   interview_raw?: string
-  /** 전체 연도 보기에서 이 행이 속한 대장 연도. */
+  /** 이 행이 보이는 대장 연도들(projects.ledger_years) — 해를 넘긴 진행중 건은 두 해가 적혀 있다. */
+  ledger_years?: number[]
+  /** 화면에 보이는 이 행의 대장 연도(전체 연도 보기에서는 연도마다 한 줄씩 펼친다). */
   ledger_year?: number
   /** project_archive에서 온 행 — 화면에서 고치지 않는다. */
   archived?: boolean
@@ -317,17 +320,20 @@ export default function ProjectsPage() {
   // 읽기 권한 사용자는 조회만 — 추가/수정/삭제/메모 편집 UI를 숨긴다 (관리자 화면에서 설정)
   const canWrite = useMenuPermission('projects') === 'write'
   const [projects, setProjects] = useState<Project[]>([])
-  // 연도 — null = 올해(projects 표). 과거 연도는 project_archive를 읽고 읽기 전용으로 보여준다.
+  // 연도 — null = 올해. projects 행은 ledger_years로 어느 해 List에 보이는지 정한다(2026년~).
+  // 2021~2025년은 project_archive(엑셀 원본 이관)를 읽고 읽기 전용으로 보여준다.
   const [archiveYears, setArchiveYears] = useState<number[]>([])
+  const [liveYears, setLiveYears] = useState<number[]>([])
   const [year, setYear] = useState<number | null>(null)
   const [tab, setTab] = useState<PageTab>('목록')
   const [archiveStaff, setArchiveStaff] = useState<StaffRowWithYear[]>([])
   // 전체 연도 — 켜면 올해 + 보관된 모든 연도를 한 목록으로 합쳐 검색한다(목록·참여현황 공통)
   const [allYears, setAllYears] = useState(false)
   const [listLoading, setListLoading] = useState(true)
-  const liveYear = liveLedgerYear(archiveYears, kstToday().getFullYear())
-  const isArchive = year !== null && year !== liveYear
-  const shownYear = isArchive ? year : liveYear
+  /** 처음 열 때 보이는 해 — projects에 적힌 가장 늦은 대장 연도(2026-12-16부터 2027). */
+  const liveYear = currentLedgerYear(liveYears, archiveYears, kstToday().getFullYear())
+  const shownYear = year ?? liveYear
+  const isArchive = isArchiveLedgerYear(shownYear, archiveYears, liveYears, liveYear)
   /** 과거 연도는 엑셀 원본을 옮긴 기록이라 화면에서 고치지 않는다(수정은 이관 스크립트로). */
   const canEdit = canWrite && !isArchive && !allYears
   /** 수정·삭제 열 — 전체 연도 보기에서는 올해 행에만 버튼이 있다. */
@@ -424,7 +430,8 @@ export default function ProjectsPage() {
       ])
       if (seq !== loadSeq.current) return
       const rows = [
-        ...((live ?? []) as Project[]).map(p => ({ ...p, ledger_year: liveYear })),
+        // 해를 넘긴 진행중 건은 두 해 대장에 다 있다 — 엑셀처럼 해마다 한 줄씩 펼친다
+        ...((live ?? []) as Project[]).flatMap(p => rowLedgerYears(p).map(y => ({ ...p, ledger_year: y }))),
         ...archived.map(archiveToProject),
       ]
       // 최근 연도부터, 같은 해 안에서는 관리번호 순
@@ -442,9 +449,10 @@ export default function ProjectsPage() {
       setProjects(((data ?? []) as ArchiveProject[]).map(archiveToProject).sort(byProjectNumber(p => p.project_number, p => p.name)))
       setArchiveStaff(((staff ?? []) as ArchiveStaffRow[]).map(r => ({ ...r, ledger_year: shownYear })))
     } else {
-      const { data } = await supabase.from('projects').select('*').order('project_number', { ascending: true })
+      const { data } = await supabase.from('projects').select('*').contains('ledger_years', [shownYear])
+        .order('project_number', { ascending: true })
       if (seq !== loadSeq.current) return
-      if (data) setProjects([...(data as Project[])].sort(byProjectNumber(p => p.project_number, p => p.name)))
+      if (data) setProjects((data as Project[]).map(p => ({ ...p, ledger_year: shownYear })).sort(byProjectNumber(p => p.project_number, p => p.name)))
       setArchiveStaff([])
     }
     setListLoading(false)
@@ -454,12 +462,14 @@ export default function ProjectsPage() {
     // 연도 목록만 필요하다 — 보관 표가 아직 없거나(마이그레이션 전) 비어 있으면 올해만 보인다.
     const { data } = await supabase.from('project_archive').select('ledger_year')
     setArchiveYears([...new Set(((data ?? []) as { ledger_year: number }[]).map(r => r.ledger_year))].sort((a, b) => a - b))
+    const { data: live } = await supabase.from('projects').select('ledger_years')
+    setLiveYears(projectLedgerYears((live ?? []) as { ledger_years: number[] | null }[]))
   }, [])
 
   // 연도를 바꾸면 load가 새로 만들어져 다시 돈다(툴팁·메모·연도 목록은 작은 표라 함께 다시 읽어도 된다)
   useEffect(() => { load(); loadTooltips(); loadNotes(); loadArchiveYears() }, [load, loadTooltips, loadNotes, loadArchiveYears])
 
-  const yearOptions = [...archiveYears.filter(y => y !== liveYear), liveYear]
+  const yearOptions = ledgerYearOptions(archiveYears, liveYears, liveYear)
   const goYear = (next: number | undefined) => {
     if (next === undefined || (next === shownYear && !allYears)) return
     setYear(next === liveYear ? null : next)
@@ -473,14 +483,13 @@ export default function ProjectsPage() {
 
   const participationSheet = allYears
     ? mergeParticipationYears([
-        ...archiveYears.filter(y => y !== liveYear).map(y => ({
-          year: y,
-          sheet: buildArchiveParticipationSheet(archiveStaff.filter(r => r.ledger_year === y), projects.filter(p => p.archived && p.ledger_year === y)),
-        })),
-        (() => {
-          const live = projects.filter(p => !p.archived) as unknown as LedgerProject[]
-          return { year: liveYear, sheet: liveParticipationSheet(buildParticipationSheet(live), live) }
-        })(),
+        ...yearOptions.map(y => {
+          if (isArchiveLedgerYear(y, archiveYears, liveYears, liveYear)) {
+            return { year: y, sheet: buildArchiveParticipationSheet(archiveStaff.filter(r => r.ledger_year === y), projects.filter(p => p.archived && p.ledger_year === y)) }
+          }
+          const live = projects.filter(p => !p.archived && p.ledger_year === y) as unknown as LedgerProject[]
+          return { year: y, sheet: liveParticipationSheet(buildParticipationSheet(live), live) }
+        }),
       ])
     : isArchive
       ? buildArchiveParticipationSheet(archiveStaff, projects)
@@ -626,7 +635,9 @@ export default function ProjectsPage() {
           await supabase.from('performing_projects').update({ name: f.name }).eq('name', oldProject.name)
         }
       } else {
-        const { data: inserted, error: projErr } = await supabase.from('projects').insert(projectPayload).select('id').single()
+        // 새 건은 지금 보고 있는 해 List에 넣는다(2026년 화면에서 빠뜨린 건을 등록하면 2026년에 들어간다)
+        const { data: inserted, error: projErr } = await supabase.from('projects')
+          .insert({ ...projectPayload, ledger_years: [shownYear] }).select('id').single()
         if (projErr) { setSaveError(`저장 실패: ${projErr.message}`); return }
         savedProjectId = inserted?.id ?? null
         if (hasTooltipData) {
@@ -891,7 +902,7 @@ export default function ProjectsPage() {
               const status = computeStatus(p.result_score, p.evaluation, p.participants, p.status_override)
               const fields = mobileFields(p, scoreDist)
               return (
-                <div key={p.id} style={{ background: ROW_FILL[status] ?? '#fff', border: '1px solid #e8e8e6', borderRadius: 10, padding: 12 }}>
+                <div key={`${p.id}-${p.ledger_year}`} style={{ background: ROW_FILL[status] ?? '#fff', border: '1px solid #e8e8e6', borderRadius: 10, padding: 12 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                       {allYears && <span style={{ fontSize: 11, fontWeight: 600, color: '#0f766e' }}>{p.ledger_year}년</span>}
@@ -970,7 +981,7 @@ export default function ProjectsPage() {
                 // 고정 열은 가로 스크롤 시 뒤 칸을 가려야 하므로 배경이 투명하면 안 된다 — 행 음영을 그대로 넘긴다.
                 const rowBg = ROW_FILL[status] ?? '#fff'
                 return (
-                  <tr key={p.id} style={{ borderBottom: '1px solid #f0f0ee', background: rowBg }}>
+                  <tr key={`${p.id}-${p.ledger_year}`} style={{ borderBottom: '1px solid #f0f0ee', background: rowBg }}>
                     <td style={{ ...tdnw, ...stickyCol(0, STICKY_NUM_WIDTH, rowBg) }}>
                       <span style={{ color: '#999' }}>{p.project_number}</span>
                     </td>

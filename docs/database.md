@@ -72,6 +72,7 @@
 | `status_override` | text (nullable) | 수동 상태 지정 ("취소" 등) |
 | `staff_arch` / `staff_civil` / `staff_mech` / `staff_safety` | text default `''` | 건축/토목/기계/안전 담당자 |
 | `note` | text default `''` | 비고 |
+| `ledger_years` | integer[] default `{2027}` | 이 행이 보이는 프로젝트 List 연도. 해를 넘긴 진행중 건은 두 해(예: `{2026,2027}`). 주간·월간보고 등 다른 화면은 이 칸을 보지 않는다 — `supabase/migration_project_ledger_years.sql` |
 | `created_at` / `updated_at` | timestamptz | |
 
 > **2026-07-21 실제 DB 재확인 결과 정정**: 이 섹션은 한동안 `submit_date`/`interview_date`/`bid_date`를

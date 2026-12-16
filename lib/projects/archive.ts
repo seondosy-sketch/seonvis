@@ -129,6 +129,41 @@ export function liveLedgerYear(archiveYears: number[], fallbackYear: number): nu
 }
 
 /**
+ * projects 행이 보이는 대장 연도(projects.ledger_years — supabase/migration_project_ledger_years.sql).
+ *
+ * 2027년부터는 연말에 projects를 보관 표로 옮기지 않는다. 주간·월간보고·출근부·연장근무가 projects를
+ * 날짜 기준으로 함께 읽기 때문에 행을 옮기거나 지우면 그 화면들이 깨진다. 대신 각 행에 "어느 해 List에
+ * 보이는지"를 적어 두고 프로젝트 List만 그걸로 거른다. 해를 넘길 때 진행중인 건은 두 해에 다 적는다
+ * (엑셀 대장에서 12월 제출 건이 다음 해 대장에도 다시 적히던 것과 같다). 같은 행이라 어느 해에서 고쳐도 같이 바뀐다.
+ */
+export function rowLedgerYears(p: { ledger_years?: number[] | null }): number[] {
+  return p.ledger_years ?? []
+}
+
+/** projects 행들에 적힌 대장 연도 — 중복 없이 오름차순. */
+export function projectLedgerYears(rows: { ledger_years?: number[] | null }[]): number[] {
+  return [...new Set(rows.flatMap(rowLedgerYears))].sort((a, b) => a - b)
+}
+
+/**
+ * 프로젝트 List가 처음 열 때 보여줄 '올해' 대장 — projects에 적힌 가장 늦은 해.
+ * projects에 연도가 하나도 없으면(마이그레이션 전) 예전 규칙(보관 연도 다음 해)을 쓴다.
+ */
+export function currentLedgerYear(liveYears: number[], archiveYears: number[], fallbackYear: number): number {
+  return liveYears.length ? Math.max(...liveYears) : liveLedgerYear(archiveYears, fallbackYear)
+}
+
+/** 연도 선택지 — 보관 연도와 projects 연도를 합친다. 두 곳에 다 있으면 projects(고칠 수 있는 쪽)가 이긴다. */
+export function ledgerYearOptions(archiveYears: number[], liveYears: number[], current: number): number[] {
+  return [...new Set([...archiveYears, ...liveYears, current])].sort((a, b) => a - b)
+}
+
+/** 이 연도를 보관 표(읽기 전용)에서 읽어야 하는지. */
+export function isArchiveLedgerYear(year: number, archiveYears: number[], liveYears: number[], current: number): boolean {
+  return year !== current && !liveYears.includes(year) && archiveYears.includes(year)
+}
+
+/**
  * 올해(projects)의 참여현황 — ledgerRows.ts가 계산한 집계에 줄 단위 정보(연결·수주)를 붙인다.
  * 올해 줄은 1시트 인력 칸에서 나온 것이라 전부 연결돼 있다.
  */
