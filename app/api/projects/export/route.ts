@@ -86,9 +86,12 @@ export async function POST(request: Request) {
       const sheet = buildArchiveParticipationSheet((staff ?? []) as ArchiveStaffRow[], all)
       buffer = await buildProjectLedgerWorkbook(year, applyFilters(all, filters).sort(byProjectNumber(p => p.project_number, p => p.name)), sheet)
     } else {
+      // projects는 해마다 지우지 않는다 — 이 해 List에 보이는 행(ledger_years에 이 해가 있는 행)만 낸다.
+      // 해를 넘긴 진행중 건은 두 해에 다 들어간다(supabase/migration_project_ledger_years.sql).
       const { data, error } = await admin
         .from('projects')
         .select(LEDGER_COLUMNS)
+        .contains('ledger_years', [year])
         .order('project_number', { ascending: true })
       if (error) throw new Error(error.message)
       buffer = await buildProjectLedgerWorkbook(year, applyFilters((data ?? []) as unknown as LedgerProject[], filters).sort(byProjectNumber(p => p.project_number, p => p.name)))

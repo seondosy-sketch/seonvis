@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import ExcelJS from 'exceljs'
-import { buildArchiveParticipationSheet, liveLedgerYear, liveParticipationSheet, mergeParticipationYears, participantKey, type ArchiveStaffRow } from './archive'
+import {
+  buildArchiveParticipationSheet, currentLedgerYear, isArchiveLedgerYear, ledgerYearOptions, liveLedgerYear, projectLedgerYears,
+  liveParticipationSheet, mergeParticipationYears, participantKey, type ArchiveStaffRow } from './archive'
 import { buildProjectLedgerWorkbook } from './export/projectLedgerWorkbook'
 import type { LedgerProject } from './export/ledgerRows'
 
@@ -57,6 +59,29 @@ describe('liveLedgerYear', () => {
   })
   it('보관 연도가 없으면 달력 연도', () => {
     expect(liveLedgerYear([], 2026)).toBe(2026)
+  })
+})
+
+describe('projects 대장 연도(ledger_years)', () => {
+  const archive = [2021, 2022, 2023, 2024, 2025]
+  const rows = [{ ledger_years: [2026] }, { ledger_years: [2026, 2027] }, { ledger_years: [2027] }, { ledger_years: null }]
+
+  it('행들에 적힌 연도를 모은다 — 이월 건은 두 해 다', () => {
+    expect(projectLedgerYears(rows)).toEqual([2026, 2027])
+  })
+  it('올해 대장은 projects에 적힌 가장 늦은 해 — 2026-12-16에 2027로 넘어간다', () => {
+    expect(currentLedgerYear([2026, 2027], archive, 2026)).toBe(2027)
+  })
+  it('projects에 연도가 없으면(마이그레이션 전) 예전 규칙', () => {
+    expect(currentLedgerYear([], archive, 2026)).toBe(2026)
+  })
+  it('연도 선택지는 보관 연도와 projects 연도를 합친다', () => {
+    expect(ledgerYearOptions(archive, [2026, 2027], 2027)).toEqual([2021, 2022, 2023, 2024, 2025, 2026, 2027])
+  })
+  it('2026년은 보관 표가 아니라 projects에서 읽는다(고칠 수 있다)', () => {
+    expect(isArchiveLedgerYear(2026, archive, [2026, 2027], 2027)).toBe(false)
+    expect(isArchiveLedgerYear(2025, archive, [2026, 2027], 2027)).toBe(true)
+    expect(isArchiveLedgerYear(2027, archive, [2026, 2027], 2027)).toBe(false)
   })
 })
 
